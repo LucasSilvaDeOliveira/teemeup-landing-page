@@ -1,0 +1,17 @@
+---
+description: SEO / GEO protection — no SEO or GEO change without approval from Nivas or a room admin
+alwaysApply: true
+---
+
+# SEO / GEO protection
+
+Follow the "SEO / GEO protection" section in @AGENTS.md (repo root). It is the single source of truth.
+
+Summary:
+- Do not add, change or remove SEO or GEO behaviour (metadata/titles/descriptions, canonical/alternates,
+  Open Graph/Twitter, JSON-LD, sitemap, robots, llms.txt, index.md, lib/seo.ts, lib/hub.ts, the state/city hub
+  pages, route paths/slugs/redirects, H1 and heading order, image alt text, noindex/indexing and revalidate
+  settings) without explicit approval from Nivas or a Teemeup room admin.
+- A side effect counts as a change. If a task would touch any of these, stop, ask in the room with the file,
+  the change and why, and wait for approval.
+- Bug fixes that leave SEO/GEO output exactly the same are allowed; say so in your report.

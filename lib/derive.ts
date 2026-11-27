@@ -1,4 +1,5 @@
 import type { CourseData, TeeTimeDay, TeeTimeSlot } from "./course-data";
+import { coursePath } from "./config";
 
 /** Everything the page says about availability is computed here from the data. No hand-written copy per club. */
 
@@ -77,12 +78,48 @@ export function daySentence(name: string, s: DaySummary) {
   return `On ${longDate(s.date)}, ${s.count} tee time${s.count === 1 ? " is" : "s are"} open at ${name}${range}.${first}`;
 }
 
-/** Links into the Teemeup web chat. The query parameter names are a proposal; the app team adapts them. */
-export function chatLink(c: CourseData, params: { q: string; date?: string; time?: string }) {
-  const u = new URLSearchParams({ course: c.facts.slug, q: params.q });
-  if (params.date) u.set("date", params.date);
-  if (params.time) u.set("time", params.time);
-  return `${c.teemeup.chatBaseUrl}/?${u.toString()}`;
+/** Query of an "Ask Bob" link into the v3 customer web app (contract v3 draft params). */
+export type BobLinkParams = {
+  /** chat-v3 course uuid. */
+  course?: string | null;
+  /** Course name as shown on the page; only the tee-time card links send it (work #67). */
+  courseName?: string | null;
+  q?: string | null;
+  /** YYYY-MM-DD, course-local. */
+  date?: string | null;
+  /** HH:mm, course-local. */
+  time?: string | null;
+  players?: number | null;
+  /** Page the link sits on, e.g. "/courses" or the course path. */
+  ref?: string | null;
+};
+
+/**
+ * One "Ask Bob" link into the v3 customer web app: course, course_name, q, date, time, players, src=landing, ref, in that order.
+ * A param with no value is left out (never `course=` or `players=0`).
+ */
+export function bobLink(base: string, p: BobLinkParams) {
+  const u = new URLSearchParams();
+  const put = (k: string, v: string | number | null | undefined) => {
+    if (v !== null && v !== undefined && String(v).trim() !== "") u.set(k, String(v));
+  };
+  put("course", p.course);
+  put("course_name", p.courseName);
+  put("q", p.q);
+  put("date", p.date);
+  put("time", p.time);
+  if (p.players && p.players > 0) put("players", p.players);
+  put("src", "landing");
+  put("ref", p.ref);
+  return `${base.replace(/\/+$/, "")}/?${u.toString()}`;
+}
+
+/**
+ * "Ask Bob" link for one course: course=<chat-v3 uuid> (left out for fixture courses, which have none), ref = the
+ * course page path unless the caller names another page.
+ */
+export function chatLink(c: CourseData, params: Omit<BobLinkParams, "course">) {
+  return bobLink(c.teemeup.chatBaseUrl, { ...params, course: c.teemeup.courseId, ref: params.ref ?? coursePath(c.facts) });
 }
 
 export function slotPrompt(name: string, date: string, slot: TeeTimeSlot) {

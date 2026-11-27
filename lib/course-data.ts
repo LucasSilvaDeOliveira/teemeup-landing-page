@@ -87,11 +87,13 @@ export type CourseOps = {
 
 // ---------- 3. Teemeup layer ----------
 export type TeemeupLayer = {
-  /** Store links for the badges on the course page and the JSON-LD (the public ones unless a course needs its own). */
-  appStoreUrl: string;
-  playStoreUrl: string;
-  /** Base of the web chat. The page builds links like `${chatBaseUrl}?course=${slug}&q=${encodeURIComponent(prompt)}`. */
+  /** Store links for the badges on the course page and the JSON-LD (from env via lib/app-links.ts). null = badge hidden. */
+  appStoreUrl: string | null;
+  playStoreUrl: string | null;
+  /** Base of the v3 customer web app (Bob). Links are built only by chatLink()/bobLink() in lib/derive.ts. */
   chatBaseUrl: string;
+  /** chat-v3 course uuid, sent as `course=` in Ask Bob links. Absent for fixture courses. */
+  courseId?: string;
   /** Slugs of nearby courses that are also published. Used for internal links. */
   nearby: string[];
 };
@@ -124,3 +126,17 @@ export function indexabilityProblems(c: CourseData): string[] {
 }
 
 export const isIndexable = (c: CourseData) => indexabilityProblems(c).length === 0;
+
+/** Misses that keep a course out of the index but must not hide it from the hubs. */
+const LISTABLE_PROBLEMS = new Set([
+  // chat-v3 does not send description_source, so with the live API this is true of every course.
+  "description has no recorded source",
+  // A bookable course with no open time in the first days (fully booked, closed, or CourseRev was slow) is still a
+  // course golfers can book later; hiding it made the hub show fewer courses than the Site API's `total`.
+  "no tee times in the window",
+]);
+
+/** Shown on the hubs and in "nearby". Indexing, the sitemap and llms.txt stay on `isIndexable`. */
+export function isListed(c: CourseData): boolean {
+  return indexabilityProblems(c).every((p) => LISTABLE_PROBLEMS.has(p));
+}

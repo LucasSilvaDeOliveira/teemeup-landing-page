@@ -17,8 +17,10 @@
   --r-m: 14px;
   --r-l: 22px;
   --pill: 999px;
-  --head: "Space Grotesk", system-ui, sans-serif;
-  --body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* --font-head / --font-body: the preloaded Latin files from next/font (app/layout.tsx); the named families after them
+     cover the other character sets. */
+  --head: var(--font-head, "Space Grotesk"), "Space Grotesk", system-ui, sans-serif;
+  --body: var(--font-body, "DM Sans"), "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --hero-h: 640px;
   --nav-h: 68px;
@@ -26,9 +28,10 @@
   color-scheme: light;
 }
 
-/* Tokens mixed from --brand. Declared again on .site so a course page that sets its own --brand gets its own mix
+/* Tokens mixed from --brand. Declared again on .site (and .brand-scope: the parts of a course page that stream in with
+   the course data) so a course page that sets its own --brand gets its own mix
    (custom properties are resolved where they are declared). */
-:root, .site {
+:root, .site, .brand-scope {
   --brand-hi: color-mix(in srgb, var(--brand) 82%, #fff);
   --brand-deep: color-mix(in srgb, var(--brand) 60%, #000);
   --accent: var(--brand);
@@ -75,8 +78,12 @@ h1, h2, h3, h4 { font-family: var(--head); font-weight: 700; letter-spacing: -0.
 .crumbs [aria-current] { color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- hero ---------- */
-.backdrop { position: absolute; inset: 0 0 auto 0; height: var(--hero-h); overflow: hidden; z-index: 0; background: var(--bg); }
-.backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%; }
+/* Streams in with the course body (inside .page, which starts at the top of .site); z-index -1 paints it under the
+   header and the hero but above nothing else (.page has no background). The photo fades in once loaded
+   (components/FadeImage.tsx sets data-loaded); until then the space shows the page background, so nothing pops. */
+.backdrop { position: absolute; inset: 0 0 auto 0; height: var(--hero-h); overflow: hidden; z-index: -1; background: var(--bg); }
+.backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%; opacity: 0; transition: opacity 0.35s ease-out; }
+.backdrop img[data-loaded] { opacity: 1; }
 .backdrop::after { content: ""; position: absolute; inset: 0; background:
   linear-gradient(0deg, var(--bg) 0%, transparent 16%),
   linear-gradient(84deg, var(--bg) 0%, var(--bg) 24%, color-mix(in srgb, var(--bg) 84%, transparent) 40%, color-mix(in srgb, var(--bg) 30%, transparent) 56%, transparent 70%); }
@@ -204,6 +211,12 @@ h1, h2, h3, h4 { font-family: var(--head); font-weight: 700; letter-spacing: -0.
 .prompt:hover { background: #fff; color: var(--brand-deep); transform: translateY(-2px); }
 .prompt:hover .icon { color: var(--brand); transform: translate(2px, -2px); }
 .ask .stores { margin-top: 24px; }
+.ask-box { display: flex; gap: 10px; margin-top: 22px; }
+.ask-box input { flex: 1; min-width: 0; min-height: 52px; padding: 0 18px; border: 0; border-radius: var(--pill); background: #fff; color: var(--ink); font: inherit; font-size: 1rem; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+.ask-box input::placeholder { color: var(--ink-3); }
+.ask-box input:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.ask-box .btn { flex: none; }
+@media (max-width: 479px) { .ask-box .btn span { display: none; } .ask-box .btn { padding: 0 18px; } }
 @media (max-width: 767px) { .prompt[data-desktop-only] { display: none; } }
 
 /* ---------- about, on site, policies, FAQ ---------- */
@@ -255,6 +268,33 @@ h1, h2, h3, h4 { font-family: var(--head); font-weight: 700; letter-spacing: -0.
 .cardgroup { margin-top: 36px; }
 .cardgroup > h3 { font-size: 1.25rem; letter-spacing: -0.02em; }
 .cardgroup .near-grid { margin-top: 18px; }
+.near[hidden] { display: none; }
+.hub-count { margin-top: 6px; font-size: 0.9375rem; color: var(--ink-2); }
+.hub-more { margin-top: 28px; }
+
+/* ---------- loading skeletons (components/Skeletons.tsx) ----------
+   Shown while a block waits for Site API data. They reuse the real classes (.near, .slot, .prompt, .btn, .day ...) so
+   each placeholder has the size of what replaces it. The sweep only runs without prefers-reduced-motion. */
+.sk { position: relative; overflow: hidden; background: var(--tint); color: transparent !important; box-shadow: none !important; pointer-events: none; }
+.on-dark .sk { background: rgb(255 255 255 / 0.1); }
+.sk-t { display: inline-block; vertical-align: middle; height: 0.8em; max-width: 100%; border-radius: 6px; }
+.sk-block { display: block; margin-block: calc((1lh - 0.8em) / 2); }
+.sk-lines { display: flex; flex-direction: column; }
+/* Same font and line height as .hero h1: each bar plus the gap is one 1.02em line (a flex gap, so nothing collapses). */
+.sk-h1 { font: 700 clamp(2.2rem, 1.2rem + 3.6vw, 3.9rem)/1.02 var(--head); display: flex; flex-direction: column; gap: 0.2em; padding-block: 0.1em; }
+.sk-h1 .sk-t { display: block; height: 0.82em; }
+.day.sk, .slot.sk { min-height: 66px; }
+.slot.sk { min-height: 70px; }
+.btn.sk { min-width: 11rem; }
+.btn-primary .sk { background: rgb(255 255 255 / 0.24); }
+.prompt.sk { width: var(--w, 16rem); height: 45px; max-width: 100%; }
+.sk-ribbon { display: block; margin-top: 4px; aspect-ratio: 360 / 92; border-radius: 8px; }
+@media (prefers-reduced-motion: no-preference) {
+  .sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); animation: shimmer 1.5s ease-in-out infinite;
+    background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.65) 50%, transparent 100%); }
+  .on-dark .sk::after { background: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.14) 50%, transparent 100%); }
+  @keyframes shimmer { to { transform: translateX(100%); } }
+}
 
 /* ---------- footer ---------- */
 .foot { background: var(--night); color: rgb(255 255 255 / 0.66); padding-block: 44px 120px; font-size: 0.9375rem; }
@@ -295,7 +335,7 @@ h1, h2, h3, h4 { font-family: var(--head); font-weight: 700; letter-spacing: -0.
 }
 @media (max-width: 479.98px) {
   .cta { flex-direction: column; }
-  .cta .btn { width: 100%; padding-inline: 12px; font-size: 0.9375rem; }
+  .cta .btn, .cta .btn.sk { width: 100% !important; padding-inline: 12px; font-size: 0.9375rem; }
   .cta .btn .icon { display: none; }
   .tod { display: grid; grid-template-columns: 1fr 1fr; }
   .tod .chip { justify-content: center; }
@@ -312,21 +352,61 @@ h1, h2, h3, h4 { font-family: var(--head); font-weight: 700; letter-spacing: -0.
   .foot { padding-bottom: 48px; }
 }
 
-/* ---------- motion ---------- */
+/* ---------- motion ----------
+   The staggered "rise" entrance is only for blocks that are in the first HTML (the hub hero). Blocks that replace a
+   shimmer (course body, nearby, hub lists) must not replay it: hiding them again and sliding them up after the skeleton
+   is gone was the flash on the course page. They get .reveal instead: a short opacity fade, no movement. `backwards`
+   (not `both`) so no stacking context is left once it ends (the phone dock and sticky tee sheet live inside).
+   The course body uses .reveal-parts: fading the whole block from 0 made the parts the skeleton already showed (the dark
+   Ask Bob box, the tee sheet card, tagline, store badges) blink out and back in. Only what replaces a shimmer bar fades:
+   whole data blocks, and .rv (course data inside fixed text: the name in a button or heading, the place). Fixed text,
+   buttons, labels and chips are already drawn by the skeleton and stay solid. The sheet card itself is never a target,
+   so the sticky rail and the phone dock keep their stacking. */
 @media (prefers-reduced-motion: no-preference) {
-  .backdrop img { animation: settle 1.8s var(--ease) both; }
-  .hero > * { animation: rise 0.9s var(--ease) both; }
-  .hero > :nth-child(2) { animation-delay: 0.07s; }
-  .hero > :nth-child(3) { animation-delay: 0.13s; }
-  .hero > :nth-child(4) { animation-delay: 0.2s; }
-  .hero > :nth-child(5) { animation-delay: 0.27s; }
-  .sheet { animation: rise 1s 0.15s var(--ease) both; }
+  .hub-hero > * { animation: rise 0.9s var(--ease) both; }
+  .hub-hero > :nth-child(2) { animation-delay: 0.07s; }
+  .hub-hero > :nth-child(3) { animation-delay: 0.13s; }
+  .hub-hero > :nth-child(4) { animation-delay: 0.2s; }
+  .hub-hero > :nth-child(5) { animation-delay: 0.27s; }
+  .reveal,
+  .reveal-parts :is(.hero h1, .rv, .days, .ribbon svg, .ribbon-read, .chips small, .dayline, .times, .more, .daysum, .fine, .empty, .prompts, .about .lead, .about dd, .facts > div:nth-child(n+4), .about .btn-line, .duo, .faq) {
+    animation: reveal 0.2s ease-out backwards;
+  }
+  /* Course page prefill (feature #36): name, place and photo the skeleton already showed from the course list do not
+     fade in again on the swap (PrefillScope adds .prefilled; .pf marks those parts). Beats the rule above. */
+  .prefilled .pf.pf, .pf.prefilled { animation: none; }
   .rb-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s 0.1s var(--ease) forwards; }
-  @keyframes settle { from { transform: scale(1.07); } to { transform: none; } }
   @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+  @keyframes reveal { from { opacity: 0; } }
   @keyframes draw { to { stroke-dashoffset: 0; } }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition-duration: 0.01ms !important; }
+  .backdrop img { transition: none; }
 }
+
+/* Back-navigation cache (work #61, components/BackCache.tsx): the copy of a block this tab saw last, shown until the
+   fresh block arrives ("loading") or when the refresh failed ("stale"). The wrapper takes no room of its own, the copy
+   does not replay the fade-ins, and its tee sheet says it is being updated. */
+[data-back-cached] { display: contents; }
+[data-back-cached] *, [data-back-cached] *::before, [data-back-cached] *::after { animation: none !important; }
+[data-back-cached] .backdrop img { opacity: 1; transition: none; }
+[data-back-cached="loading"] .sheet-head h2::after,
+html[data-back-refreshing] .sheet-head h2::after,
+[data-back-cached="stale"] .sheet-head h2::after {
+  content: "updating…";
+  display: inline-block;
+  margin-left: 0.5em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+[data-back-cached="stale"] .sheet-head h2::after { content: "may be out of date"; }
+.back-note { margin: 12px auto; padding: 8px 14px; max-width: max-content; border-radius: 999px; background: var(--tint); color: var(--ink-2); font-size: 0.8125rem; text-align: center; }

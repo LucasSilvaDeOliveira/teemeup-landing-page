@@ -1,5 +1,6 @@
 import type { CourseData, TeeTimeDay } from "./course-data";
-import { chatLink, daySentence, formatTime, longDate, money, openSlots, parseDate, slotPrompt, summarizeDay } from "./derive";
+import { chatLink, daySentence, formatTime, longDate, money, openSlots, parseDate, summarizeDay } from "./derive";
+import { teeTimeQ } from "./tee-time-link";
 
 /** What the tee time list shows for one day. Built on the server, for the page and for the date picker API. */
 export type SlotView = {
@@ -46,6 +47,7 @@ export function addDays(date: string, n: number) {
 export function toDayView(c: CourseData, day: TeeTimeDay): DayView {
   const d = parseDate(day.date);
   const name = c.facts.name;
+  const where = [c.facts.city, c.facts.region?.toUpperCase()].filter(Boolean).join(", ");
   return {
     date: day.date,
     tab: `${d.weekday.slice(0, 3)}, ${d.month.slice(0, 3)} ${d.day}`,
@@ -54,13 +56,19 @@ export function toDayView(c: CourseData, day: TeeTimeDay): DayView {
     asOf: formatAsOf(day.asOf),
     slots: openSlots(day)
       .sort((a, b) => a.time.localeCompare(b.time))
-      .map((slot) => ({
-        time: slot.time,
-        label: formatTime(slot.time),
-        price: slot.priceUsd !== null ? money(slot.priceUsd) : "Price on request",
-        priceValue: slot.priceUsd,
-        spots: slot.spots,
-        href: chatLink(c, { q: slotPrompt(name, day.date, slot), date: day.date, time: slot.time }),
-      })),
+      .map((slot) => {
+        const label = formatTime(slot.time);
+        const price = slot.priceUsd !== null ? money(slot.priceUsd) : "Price on request";
+        // Work #67: course, course_name, date and time as their own params, and q says the same in one sentence.
+        // players is added on the client from the players filter (TeeTimeBrowser, withPlayers in lib/tee-time-link.ts).
+        return {
+          time: slot.time,
+          label,
+          price,
+          priceValue: slot.priceUsd,
+          spots: slot.spots,
+          href: chatLink(c, { courseName: name, q: teeTimeQ(name, where, longDate(day.date), label), date: day.date, time: slot.time }),
+        };
+      }),
   };
 }

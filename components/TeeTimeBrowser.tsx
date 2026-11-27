@@ -3,15 +3,17 @@
 import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { Icon } from "@/components/Icon";
 import type { DayView, SlotView } from "@/lib/day-view";
+import { TIME_OF_DAY_LABELS } from "@/lib/tee-sheet-labels";
+import { openWebApp, WEB_APP_TAB, withPlayers } from "@/lib/tee-time-link";
 
 export type { DayView, SlotView };
 
 type Period = "any" | "morning" | "midday" | "afternoon";
 const PERIODS: { id: Period; label: string; test: (t: string) => boolean }[] = [
-  { id: "any", label: "Any", test: () => true },
-  { id: "morning", label: "Morning", test: (t) => t < "12:00" },
-  { id: "midday", label: "Midday", test: (t) => t >= "12:00" && t < "15:00" },
-  { id: "afternoon", label: "Afternoon", test: (t) => t >= "15:00" },
+  { id: "any", label: TIME_OF_DAY_LABELS[0], test: () => true },
+  { id: "morning", label: TIME_OF_DAY_LABELS[1], test: (t) => t < "12:00" },
+  { id: "midday", label: TIME_OF_DAY_LABELS[2], test: (t) => t >= "12:00" && t < "15:00" },
+  { id: "afternoon", label: TIME_OF_DAY_LABELS[3], test: (t) => t >= "15:00" },
 ];
 const PLAYERS = [0, 1, 2, 3, 4]; // 0 = any
 /** Times in the first view: 12 fills whole rows of 2. */
@@ -32,7 +34,7 @@ type Picker = {
   /** First and last day the golfer can pick (today at the course and the end of the booking window). */
   min: string;
   max: string;
-  /** Chat link for a day with nothing to show; "__DATE__" is replaced by the readable date. */
+  /** Chat link for a day with nothing to show; "__Q__" is replaced by the button's text, "__DATE__" by the YYYY-MM-DD date. */
   askHref: string;
 };
 
@@ -46,7 +48,54 @@ type Picked = { date: string; status: "loading" | "ready" | "error"; view?: DayV
  * the first 12 are only hidden with CSS. The date picker loads other days from /api/tee-times on demand; those
  * results are only for the golfer and never get their own URL.
  */
-export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days: DayView[]; tz: string; picker: Picker }) {
+/**
+ * Server renders of the tee sheet this tab has already shown. When the same render id mounts again, the browser is
+ * showing a copy of the page it kept (Back / Forward, or a link within Next's 5-minute client cache), not a fresh
+ * server render, so the tee times in it may be old.
+ */
+const shownRenders = new Set<string>();
+
+/**
+ * Fresh first days for a reused copy of the page (work #25: tee times are never shown from a cache). The old times
+ * stay on screen while the call runs (no shimmer, no jump), then each day tab takes the new times of its date; a day
+ * with none left shows "no open times". If the Site API is down the sheet stays as it is.
+ */
+function useFreshDays(days: DayView[], api: string, renderId: string): DayView[] {
+  const [fresh, setFresh] = useState<DayView[] | null>(null);
+  const checked = useRef(false);
+  useEffect(() => {
+    const ctl = new AbortController();
+    const refresh = async () => {
+      try {
+        const r = await fetch(`${api}&days=${days.length}`, { cache: "no-store", signal: ctl.signal });
+        if (!r.ok) return;
+        const j = (await r.json()) as { days: DayView[] };
+        setFresh(j.days);
+      } catch {
+        // Unreachable or aborted: keep what is shown.
+      }
+    };
+    // StrictMode runs effects twice on one instance; the ref keeps that from counting as a second view.
+    if (!checked.current) {
+      checked.current = true;
+      if (shownRenders.has(renderId)) void refresh();
+      else shownRenders.add(renderId);
+    }
+    // The browser's own back/forward cache (after leaving the site) restores the page without remounting.
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) void refresh(); };
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      ctl.abort();
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [api, renderId, days.length]);
+  if (!fresh) return days;
+  // Same tabs as the server render, so nothing moves sideways; only their times change.
+  return days.map((d) => fresh.find((x) => x.date === d.date) ?? { ...d, slots: [], sentence: "No open tee times are left on this day. Bob can check again." });
+}
+
+export function TeeTimeBrowser({ name, days: rendered, tz, picker, renderId }: { name: string; days: DayView[]; tz: string; picker: Picker; renderId: string }) {
+  const days = useFreshDays(rendered, picker.api, renderId);
   const uid = useId();
   const dateRef = useRef<HTMLInputElement>(null);
   const [dayIdx, setDayIdx] = useState(0);
@@ -109,13 +158,18 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
     }
   };
 
-  const askHref = (date: string) => picker.askHref.replace("__DATE__", encodeURIComponent(shortDate(date).join(", ")));
+  /** Text of the "Ask Bob about <day>" button; the link sends exactly this as q (work #51). */
+  const askText = (date: string) => `Ask Bob about ${shortDate(date)[1]}`;
+  const askHref = (date: string) => picker.askHref.replace("__Q__", encodeURIComponent(askText(date))).replace("__DATE__", date);
+
+  /** A time card's link with the players filter (work #67); "Any" keeps the server link as it is. */
+  const slotHref = (s: SlotView) => withPlayers(s.href, players);
 
   const slotCard = (s: SlotView, lowest: number | null, isActive: boolean) => {
     const [hm, ap] = s.label.split(" ");
     const hover = isActive ? { onPointerEnter: () => setHot(s.time), onPointerLeave: () => setHot(null), onFocus: () => setHot(s.time), onBlur: () => setHot(null) } : {};
     return (
-      <a className={`slot num${isActive && hot === s.time ? " hot" : ""}`} href={s.href} aria-label={`${s.label}, ${s.price} per player, ${s.spots} open. Book with Bob`} {...hover}>
+      <a className={`slot num${isActive && hot === s.time ? " hot" : ""}`} href={slotHref(s)} {...WEB_APP_TAB} aria-label={`${s.label}, ${s.price} per player, ${s.spots} open. Book with Bob`} {...hover}>
         <span className="slot-time">{hm}<small>{ap}</small></span>
         <span className="slot-price">{s.price}</span>
         <span className={`slot-open${s.spots === 1 ? " few" : ""}`}>
@@ -143,11 +197,11 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
           </div>
         ) : (
           <ul className={`times${isActive && !expanded ? " collapsed" : ""}`}>
-            {d.slots.map((s) => {
+            {d.slots.map((s, i) => {
               const ok = !isActive || matches(s);
               const rank = isActive ? shown.indexOf(s) : -1;
               return (
-                <li key={s.time} hidden={!ok} data-extra={isActive && ok && rank >= FIRST_VIEW ? "" : undefined}>
+                <li key={`${s.time}-${s.priceValue}-${i}`} hidden={!ok} data-extra={isActive && ok && rank >= FIRST_VIEW ? "" : undefined}>
                   {slotCard(s, lowest, isActive)}
                 </li>
               );
@@ -173,7 +227,7 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
     <>
       <div className="sheet">
         <div className="sheet-head">
-          <h2 id="times-h">Open tee times at {name}</h2>
+          <h2 id="times-h">Open tee times at <span className="rv">{name}</span></h2>
           <p>Tap a time to book it with Bob. Prices are per player.</p>
           <div className="days" role="tablist" aria-label="Day" style={{ gridTemplateColumns: `repeat(${days.length + 1}, minmax(0, 1fr))` }}>
             {days.map((d, i) => {
@@ -191,13 +245,13 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
               <span className="md">{picked ? pd : "More"}</span>
               <span className="ct num">{picked?.status === "ready" && picked.view ? `${picked.view.slots.length} times` : picked ? "Change" : "Dates"}</span>
             </button>
-            <input ref={dateRef} className="dateinput" type="date" tabIndex={-1} aria-hidden="true" min={picker.min} max={picker.max} value={picked?.date ?? ""} onChange={(e) => pickDate(e.target.value)} />
+            <input ref={dateRef} className="dateinput" type="date" name="date" tabIndex={-1} aria-hidden="true" min={picker.min} max={picker.max} value={picked?.date ?? ""} onChange={(e) => pickDate(e.target.value)} />
           </div>
         </div>
 
         <div className="sheet-body">
           {active && active.slots.length > 1 && (
-            <PriceRibbon key={activeDate} slots={active.slots} visible={visible} hot={hot} setHot={setHot} span={days} />
+            <PriceRibbon key={activeDate} slots={active.slots} visible={visible} hot={hot} setHot={setHot} span={days} hrefFor={slotHref} />
           )}
           {active && active.slots.length > 0 && (
             <div className="filters" role="group" aria-label="Filter tee times">
@@ -235,12 +289,20 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
 
           {picked && (
             <div role="tabpanel" aria-live="polite">
-              {picked.status === "loading" && <p className="daysum">Loading tee times for {pw}, {pd}…</p>}
+              {picked.status === "loading" && (
+                <>
+                  <p className="daysum">Loading tee times for {pw}, {pd}…</p>
+                  {/* Same tiles as the time list (see SlotsSkeleton in components/Skeletons.tsx). */}
+                  <ul className="times" aria-hidden="true">
+                    {Array.from({ length: 6 }, (_, i) => <li key={i} className="slot sk" />)}
+                  </ul>
+                </>
+              )}
               {picked.status === "error" && (
                 <div className="empty">
                   <Icon name="calendar-dots" />
                   <p>Tee times for {pw}, {pd} could not be loaded. Bob can check that date for you.</p>
-                  <a className="btn btn-primary" href={askHref(picked.date)}>Ask Bob about {pd}</a>
+                  <a className="btn btn-primary" href={askHref(picked.date)} {...WEB_APP_TAB}>Ask Bob about {pd}</a>
                 </div>
               )}
               {picked.status === "ready" && picked.view && picked.view.slots.length > 0 && list(picked.view, true)}
@@ -248,7 +310,7 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
                 <div className="empty">
                   <Icon name="calendar-dots" />
                   <p>No open tee times are listed at {name} for {pw}, {pd}. Bob can check again or find another course nearby.</p>
-                  <a className="btn btn-primary" href={askHref(picked.date)}>Ask Bob about {pd}</a>
+                  <a className="btn btn-primary" href={askHref(picked.date)} {...WEB_APP_TAB}>Ask Bob about {pd}</a>
                 </div>
               )}
             </div>
@@ -274,7 +336,7 @@ export function TeeTimeBrowser({ name, days, tz, picker }: { name: string; days:
  * the list (and the other way round); a click books that time. The x axis spans the earliest to the latest time of the
  * days on the page, so days line up when switching.
  */
-function PriceRibbon({ slots, visible, hot, setHot, span }: { slots: SlotView[]; visible: SlotView[]; hot: string | null; setHot: (t: string | null) => void; span: DayView[] }) {
+function PriceRibbon({ slots, visible, hot, setHot, span, hrefFor }: { slots: SlotView[]; visible: SlotView[]; hot: string | null; setHot: (t: string | null) => void; span: DayView[]; hrefFor: (s: SlotView) => string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const priced = slots.filter((s) => s.priceValue !== null);
   if (priced.length < 2) return null;
@@ -317,13 +379,13 @@ function PriceRibbon({ slots, visible, hot, setHot, span }: { slots: SlotView[];
         aria-hidden="true"
         onPointerMove={(e) => setHot(nearest(e)?.time ?? null)}
         onPointerLeave={() => setHot(null)}
-        onClick={(e) => { const s = nearest(e); if (s) window.location.href = s.href; }}
+        onClick={(e) => { const s = nearest(e); if (s) openWebApp(hrefFor(s)); }}
       >
         <line className="rb-base" x1={0} x2={W} y1={base} y2={base} />
         <path className="rb-area" d={`${d}V${base}H${rx(minutes(priced[0].time)).toFixed(1)}Z`} />
         <path className="rb-line" pathLength={1} d={d} />
-        {priced.map((s) => (
-          <circle key={s.time} className={`rb-dot${vis.has(s.time) ? "" : " off"}${s.priceValue === lo && lo !== hi ? " low" : ""}`} cx={rx(minutes(s.time)).toFixed(1)} cy={ry(s.priceValue!).toFixed(1)} r={2.1} />
+        {priced.map((s, i) => (
+          <circle key={`${s.time}-${s.priceValue}-${i}`} className={`rb-dot${vis.has(s.time) ? "" : " off"}${s.priceValue === lo && lo !== hi ? " low" : ""}`} cx={rx(minutes(s.time)).toFixed(1)} cy={ry(s.priceValue!).toFixed(1)} r={2.1} />
         ))}
         {ticks.map((h) => <text key={h} className="rb-tick" x={rx(h * 60)} y={H - 3} textAnchor="middle">{tickLabel(h)}</text>)}
         {hotSlot && (

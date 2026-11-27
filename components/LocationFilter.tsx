@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 
 export type LocationTree = {
   code: string;
@@ -8,50 +8,43 @@ export type LocationTree = {
   states: { code: string; name: string; path: string; count: number; cities: { id: string; name: string; count: number }[] }[];
 }[];
 
-type Props = { tree: LocationTree; country: string; state: string | null };
+type Props = {
+  tree: LocationTree;
+  country: string;
+  state: string | null;
+  city: string;
+  onCountry: (code: string) => void;
+  onState: (code: string | null) => void;
+  onCity: (id: string) => void;
+};
 
 /**
- * Country / state / city filter. Country and state are pages (choosing one navigates to its hub URL);
- * city is a filter inside the state hub (it hides the other city groups and is kept in the URL hash, so no new URLs
- * are created). Every option and count comes from the data. Crawlers reach the state hubs through the course page
- * breadcrumbs and the sitemap.
+ * Country / state / city selects. Only the controls: the parent decides what a choice does (filter the list in place
+ * on /courses, or move to another state hub). Every option and count comes from the data.
  */
-export function LocationFilter({ tree, country, state }: Props) {
+export function LocationFilter({ tree, country, state, city, onCountry, onState, onCity }: Props) {
   const uid = useId();
-  const [city, setCity] = useState("");
   const c = tree.find((x) => x.code === country) ?? tree[0];
   const s = c?.states.find((x) => x.code === state) ?? null;
 
-  useEffect(() => {
-    const h = window.location.hash.replace(/^#city-/, "");
-    if (s && s.cities.some((x) => x.id === h)) setCity(h);
-  }, [s]);
-
-  const go = (path: string) => window.location.assign(path);
-  const pickCity = (id: string) => {
-    setCity(id);
-    history.replaceState(null, "", id ? `#city-${id}` : window.location.pathname);
-  };
-
   return (
     <div className="locfilter" role="group" aria-label="Filter courses by location">
-      {city && <style>{`[data-city-group]:not([data-city-group="${city}"]){display:none}`}</style>}
       <label htmlFor={`${uid}-c`}>
         <span>Country</span>
-        <select id={`${uid}-c`} value={c?.code} onChange={() => go("/courses")}>
+        <select id={`${uid}-c`} value={c?.code} onChange={(e) => onCountry(e.target.value)}>
           {tree.map((x) => <option key={x.code} value={x.code}>{x.name}</option>)}
         </select>
       </label>
       <label htmlFor={`${uid}-s`}>
         <span>State</span>
-        <select id={`${uid}-s`} value={s?.code ?? ""} onChange={(e) => go(c.states.find((x) => x.code === e.target.value)?.path ?? "/courses")}>
+        <select id={`${uid}-s`} value={s?.code ?? ""} onChange={(e) => onState(e.target.value || null)}>
           <option value="">All states</option>
           {c?.states.map((x) => <option key={x.code} value={x.code}>{x.name} ({x.count})</option>)}
         </select>
       </label>
       <label htmlFor={`${uid}-ci`}>
         <span>City</span>
-        <select id={`${uid}-ci`} value={city} disabled={!s} onChange={(e) => pickCity(e.target.value)}>
+        <select id={`${uid}-ci`} value={city} disabled={!s} onChange={(e) => onCity(e.target.value)}>
           <option value="">{s ? "All cities" : "Choose a state first"}</option>
           {s?.cities.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.count})</option>)}
         </select>

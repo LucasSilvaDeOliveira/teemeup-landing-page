@@ -1,5 +1,11 @@
 node_modules
 .next
-.env.local
 next-env.d.ts
 *.tsbuildinfo
+# Local test scratch (timing probes, logs, headless Chrome profile)
+.probe/
+
+# Env files: never commit real values. Only the empty template .env.example is tracked.
+.env
+.env.*
+!.env.example

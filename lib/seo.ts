@@ -34,7 +34,7 @@ export function courseJsonLd(c: CourseData) {
         potentialAction: {
           "@type": "ReserveAction",
           name: `Book a tee time at ${f.name}`,
-          target: { "@type": "EntryPoint", urlTemplate: `${c.teemeup.chatBaseUrl}/?course=${f.slug}&q={q}`, actionPlatform: ["http://schema.org/DesktopWebPlatform", "http://schema.org/MobileWebPlatform"] },
+          target: { "@type": "EntryPoint", urlTemplate: chatLink(c, { q: "__Q__" }).replace("q=__Q__", "q={q}"), actionPlatform: ["http://schema.org/DesktopWebPlatform", "http://schema.org/MobileWebPlatform"] },
         },
       },
       {
@@ -52,7 +52,8 @@ export function courseJsonLd(c: CourseData) {
         description: BRAND.tagline,
         applicationCategory: "SportsApplication",
         operatingSystem: "iOS, Android",
-        downloadUrl: [c.teemeup.appStoreUrl, c.teemeup.playStoreUrl],
+        // Store links from env; left out entirely when neither is set.
+        downloadUrl: ((u) => (u.length ? u : undefined))([c.teemeup.appStoreUrl, c.teemeup.playStoreUrl].filter((u): u is string => Boolean(u))),
       },
     ],
   };

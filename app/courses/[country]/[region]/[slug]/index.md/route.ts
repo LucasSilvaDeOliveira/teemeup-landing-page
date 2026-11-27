@@ -1,7 +1,8 @@
 import { getCourse } from "@/lib/courses";
 import { courseMarkdown } from "@/lib/seo";
 
-export const revalidate = 300;
+/** It lists tee times, so it is never cached (work #25): each request calls the Site API, like the course page. */
+export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ country: string; region: string; slug: string }> };
 
@@ -11,6 +12,6 @@ export async function GET(_req: Request, { params }: Ctx) {
   const c = await getCourse(country, region, slug);
   if (!c) return new Response("Not found", { status: 404 });
   return new Response(courseMarkdown(c), {
-    headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" },
+    headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store" },
   });
 }

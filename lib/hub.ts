@@ -1,18 +1,21 @@
 import { APP, HUB_MIN_COURSES, coursePath, indexingAllowed } from "./config";
-import { indexabilityProblems, type CourseData } from "./course-data";
+import { indexabilityProblems, isListed, type CourseData } from "./course-data";
 import { listCourses } from "./courses";
-import { openSlots, summarizeDay } from "./derive";
+import { bobLink, openSlots } from "./derive";
 import { regionName, regionPath } from "./regions";
 
 /**
  * Hub (list) pages: everything is computed from the same course data as the course pages.
- * Only courses that pass the publication gate are listed, so a hub never links to a page we do not want indexed.
+ * Cards use `listedCourses` (complete enough to open). Indexing still uses `publishedCourses`,
+ * so a missing description source keeps the page noindex without emptying the hub.
  */
 
 export type CardData = {
   href: string;
   name: string;
   place: string;
+  /** "City, ST" without the distance: what the course page prefills from this card (components/CoursePrefill). */
+  where: string;
   photo: CourseData["facts"]["photos"][number] | null;
 };
 
@@ -20,11 +23,22 @@ export async function publishedCourses(): Promise<CourseData[]> {
   return (await listCourses()).filter((c) => indexabilityProblems(c).length === 0);
 }
 
+/** Courses the hubs and nearby links show. See `isListed`. */
+export async function listedCourses(): Promise<CourseData[]> {
+  return (await listCourses()).filter(isListed);
+}
+
 /** Card for one course: name and place, plus the distance when the page knows where the golfer is looking from. */
 export function courseCard(c: CourseData, distanceMiles: number | null = null): CardData {
   const f = c.facts;
   const dist = distanceMiles !== null ? ` · ${distanceMiles < 10 ? distanceMiles.toFixed(1) : Math.round(distanceMiles)} miles away` : "";
-  return { href: coursePath(f), name: f.name, place: `${f.city}, ${f.region.toUpperCase()}${dist}`, photo: f.photos[0] ?? null };
+  const where = coursePlace(c);
+  return { href: coursePath(f), name: f.name, place: `${where}${dist}`, where, photo: f.photos[0] ?? null };
+}
+
+/** "City, ST", as the course page's hero shows it. */
+export function coursePlace(c: CourseData) {
+  return `${c.facts.city}, ${c.facts.region.toUpperCase()}`;
 }
 
 /** Groups keep the data order of first appearance; courses inside a group are sorted by name. */
@@ -42,22 +56,24 @@ export function placeList(names: string[]) {
   return `${u[0]}, ${u[1]} and ${u.length - 2} more ${u.length - 2 === 1 ? "city" : "cities"}`;
 }
 
-export function hubChatLink(q: string) {
-  return `${APP.chatBaseUrl}/?${new URLSearchParams({ q }).toString()}`;
+/** "Ask Bob" link from a list page (no course): q, src=landing, ref = the list page path. */
+export function hubChatLink(q: string, ref: string) {
+  return bobLink(APP.chatBaseUrl, { q, ref });
 }
 
 /**
  * Questions for Bob on a hub. Not tied to one city: "near me" on the all-courses hub, the state name on a state hub.
- * Relative wording ("tomorrow", "this weekend"), same reasoning as on the course page.
+ * Relative wording ("tomorrow", "this weekend"), same reasoning as on the course page. Fixed text, not Site API data, so
+ * the hubs draw them at once (no shimmer, nothing to wait for); Bob checks live availability when asked.
  */
-export function hubPrompts(area: string | null, courses: CourseData[]): string[] {
-  const days = courses.flatMap((c) => c.ops.teeTimes.map(summarizeDay)).filter((s) => s.count > 0);
+export function hubPrompts(area: string | null): string[] {
   const where = area ? `in ${area}` : "near me";
-  const out = [`Find a tee time ${where} tomorrow`];
-  if (days.some((s) => s.minPrice !== null)) out.push(`What is the cheapest tee time ${where} this weekend?`);
-  if (days.some((s) => s.hasMorning && s.hasFour)) out.push(`Find a morning tee time for 4 players ${where}`);
-  if (days.some((s) => s.hasTwilight)) out.push(area ? `Which ${area} courses have afternoon tee times today?` : "Which courses near me have afternoon tee times today?");
-  return out;
+  return [
+    `Find a tee time ${where} tomorrow`,
+    `What is the cheapest tee time ${where} this weekend?`,
+    `Find a morning tee time for 4 players ${where}`,
+    area ? `Which ${area} courses have afternoon tee times today?` : "Which courses near me have afternoon tee times today?",
+  ];
 }
 
 /** Courses ordered by the first day with open times, then by how many times are open that day. */
@@ -82,14 +98,23 @@ export function hubIndexable(publishedCount: number) {
   return indexingAllowed && publishedCount >= HUB_MIN_COURSES;
 }
 
-/** States with published courses, largest first. */
+/** States with listed courses, largest first. `publishedCount` is what the index gate uses. */
 export async function listRegions() {
-  const courses = await publishedCourses();
+  const courses = await listedCourses();
+  const published = new Set(await publishedCourses());
   return groupBy(courses, (c) => `${c.facts.country}/${c.facts.region}`)
     .map((g) => {
       const { country, region } = g.courses[0].facts;
       const cities = groupBy(g.courses, (c) => c.facts.city).sort((a, b) => b.courses.length - a.courses.length || a.key.localeCompare(b.key));
-      return { country, region, name: regionName(country, region), path: regionPath(country, region), courses: g.courses, cities };
+      return {
+        country,
+        region,
+        name: regionName(country, region),
+        path: regionPath(country, region),
+        courses: g.courses,
+        publishedCount: g.courses.filter((c) => published.has(c)).length,
+        cities,
+      };
     })
     .sort((a, b) => b.courses.length - a.courses.length || a.name.localeCompare(b.name));
 }

@@ -9,16 +9,14 @@ export const siteUrl: string | null = raw || null;
 export const indexingAllowed: boolean = siteUrl !== null && process.env.NEXT_PUBLIC_NOINDEX !== "1";
 
 /**
- * Brand-level links for pages that are not about one course (the hubs). Store links are the public ones on teemeup.ai;
- * the chat URL is a PLACEHOLDER the app team confirms.
- * Course pages use the per-course values in `CourseData.teemeup` (store links, chat base).
+ * Brand-level links. chatBaseUrl is the v3 customer web app (Bob), from NEXT_PUBLIC_WEB_APP_URL (public, inlined at
+ * build time); a course's `bob.web_url` from the Site API wins over it. The fallback is the live web app.
+ * Store links (and the App Store id for the Safari app banner) come from env, via lib/app-links.ts only.
  */
 export const APP = {
-  chatBaseUrl: "https://web.teemeup.example",
-  appStoreUrl: "https://apps.apple.com/us/app/teemeup-golf-tee-times/id6763700956",
-  playStoreUrl: "https://play.google.com/store/apps/details?id=com.teemeupai",
-  /** App Store id, for the Safari smart app banner (iOS shows "Open"/"Get" at the top of the page). */
-  appStoreId: "6763700956",
+  chatBaseUrl: /^https?:\/\/\S+$/i.test((process.env.NEXT_PUBLIC_WEB_APP_URL ?? "").trim())
+    ? (process.env.NEXT_PUBLIC_WEB_APP_URL as string).trim().replace(/\/+$/, "")
+    : "https://web.teemeup.ai",
 } as const;
 
 /** A hub (list page) is indexable only with at least this many published courses. Our own rule; tune after the pilot. */

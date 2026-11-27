@@ -3,7 +3,7 @@ import { CourseCard } from "@/components/CourseCard";
 import { Icon } from "@/components/Icon";
 import { AskBob, Site, SiteFooter, SiteHeader, Stores } from "@/components/SiteChrome";
 import type { CardData } from "@/lib/hub";
-import { jsonLdString } from "@/lib/seo";
+import { WEB_APP_TAB } from "@/lib/tee-time-link";
 
 /** A group of course cards. `cityId` lets the location filter show one city at a time. */
 export type HubGroup = { id: string; heading?: string; cityId?: string; cards: CardData[] };
@@ -15,18 +15,36 @@ type Props = {
   h1: string;
   lead: string;
   cta: { label: string; href: string };
-  prompts: { q: string; href: string }[];
-  /** The course list: one heading, the location filter, then the groups. */
-  list: { heading: string; filter: ReactNode; groups: HubGroup[] };
-  jsonLd: object;
-  gate?: string | null;
+  /** "Try asking Bob" questions (fixed text, drawn at once). */
+  prompts: ReactNode;
+  /**
+   * The course list: one heading, then the filter and cards (see HubCourseList, or RegionFilter + CardGroups). The hubs
+   * pass a <Suspense> node with a skeleton; the JSON-LD of the list streams in with it.
+   */
+  list: { heading: string; content: ReactNode };
+  gate?: ReactNode;
 };
 
-/** Shared layout of the hub pages (all courses, one state). Same look as the course page; the only client JavaScript is the location filter. */
-export function HubPage({ crumbs, eyebrow, h1, lead, cta, prompts, list, jsonLd, gate }: Props) {
+/** Groups of course cards, rendered on the server (state hubs: one group per city). */
+export function CardGroups({ groups }: { groups: HubGroup[] }) {
+  return groups.map((g) => (
+    <div className="cardgroup" key={g.id} id={g.id} data-city-group={g.cityId}>
+      {g.heading && <h3>{g.heading}</h3>}
+      <div className="near-grid">
+        {g.cards.map((card) => <CourseCard key={card.href} card={card} heading={g.heading ? "h4" : "h3"} />)}
+      </div>
+    </div>
+  ));
+}
+
+/**
+ * Shared layout of the hub pages (all courses, one state). Same look as the course page; the only client JavaScript is
+ * the location filter and list. Everything here is known without the Site API, so the header, hero and buttons show at
+ * once; only `list.content` waits for data.
+ */
+export function HubPage({ crumbs, eyebrow, h1, lead, cta, prompts, list, gate }: Props) {
   return (
     <Site gate={gate} className="no-photo">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(jsonLd) }} />
       <div className="page">
         <SiteHeader crumbs={crumbs} />
         <main>
@@ -36,23 +54,15 @@ export function HubPage({ crumbs, eyebrow, h1, lead, cta, prompts, list, jsonLd,
               <h1>{h1}</h1>
               <p className="sub">{lead}</p>
               <div className="cta">
-                <a className="btn btn-primary" href={cta.href}><Icon name="chat-circle-dots" />{cta.label}</a>
+                <a className="btn btn-primary" href={cta.href} {...WEB_APP_TAB}><Icon name="chat-circle-dots" />{cta.label}</a>
                 <a className="btn btn-ghost" href="#courses">See courses</a>
               </div>
               <Stores />
             </section>
-            {prompts.length > 0 && <AskBob prompts={prompts} className="hub-ask" />}
+            <AskBob prompts={prompts} className="hub-ask" />
             <section className="hub-list" id="courses" aria-labelledby="courses-h">
               <h2 id="courses-h" className="section-h">{list.heading}</h2>
-              {list.filter}
-              {list.groups.map((g) => (
-                <div className="cardgroup" key={g.id} id={g.id} data-city-group={g.cityId}>
-                  {g.heading && <h3>{g.heading}</h3>}
-                  <div className="near-grid">
-                    {g.cards.map((card) => <CourseCard key={card.href} card={card} heading={g.heading ? "h4" : "h3"} />)}
-                  </div>
-                </div>
-              ))}
+              {list.content}
             </section>
           </div>
         </main>

@@ -1,5 +1,7 @@
 import type { CourseData, TeeTimeDay, TeemeupLayer } from "./course-data";
 import { SNAPSHOT_AS_OF, TEE_TIMES } from "./fixture-tee-times";
+import { storeLinks } from "./app-links";
+import { APP } from "./config";
 
 /**
  * EXAMPLE DATA for five real CourseRev clubs (Highland Creek, The Tradition, The Divide, Waterford, Cottonwood).
@@ -22,9 +24,9 @@ const days = (slug: string): TeeTimeDay[] =>
 
 /** Teemeup layer with placeholders; only the nearby list changes per course. */
 const teemeup = (nearby: string[]): TeemeupLayer => ({
-  appStoreUrl: "https://apps.apple.com/us/app/teemeup-golf-tee-times/id6763700956", // public link on teemeup.ai
-  playStoreUrl: "https://play.google.com/store/apps/details?id=com.teemeupai", // public link on teemeup.ai
-  chatBaseUrl: "https://web.teemeup.example", // PLACEHOLDER: confirm the real web chat URL with the app team
+  appStoreUrl: storeLinks.appStoreUrl, // from env (NEXT_PUBLIC_APP_STORE_URL)
+  playStoreUrl: storeLinks.playStoreUrl, // from env (NEXT_PUBLIC_PLAY_STORE_URL)
+  chatBaseUrl: APP.chatBaseUrl, // v3 customer web app, from NEXT_PUBLIC_WEB_APP_URL (lib/config.ts)
   nearby,
 });
 
